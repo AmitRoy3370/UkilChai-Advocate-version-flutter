@@ -2,37 +2,46 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:advocatechaiadvocate/ProfilePage/SeeMyProfile.dart';
-import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
+import 'dart:html' as html;
+
+import '../ProfilePage/ProfileMenuPage.dart';
+import '../AdvocatePages/AdvocateProfilePage.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:latlong2/latlong.dart' as lat_lng;
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
-import '../Utils/BaseURL.dart' as baseURL;
-import '../Utils/BaseURL.dart' as BASEURL;
-import '../Auth/AuthService.dart';
 import 'package:http_parser/http_parser.dart';
-import 'package:file_picker/file_picker.dart';
-import 'dart:html' as html;
-import '../Utils/AdvocateSpeciality.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../AdvocatePages/advocate_additional_info_model.dart';
+import '../AdvocatePages/advocate_additional_info_service.dart';
+import '../AdvocatePages/advocate_documents_model.dart';
+import '../AdvocatePages/advocate_documents_service.dart';
+import '../AdvocatePages/advocate_working_experience_model.dart';
+import '../AdvocatePages/advocate_working_experience_service.dart';
+import '../Auth/AuthService.dart';
+import '../CaseRelatedPages/AttachmentViewer.dart';
 import '../RegistrationPage/Gender.dart';
 import '../RegistrationPage/UserGender.dart';
 import '../RegistrationPage/UserGenderService.dart';
-import '../AdvocatePages/advocate_working_experience_model.dart';
-import '../AdvocatePages/advocate_working_experience_service.dart';
-import '../AdvocatePages/advocate_documents_model.dart';
-import '../AdvocatePages/advocate_documents_service.dart';
-import '../AdvocatePages/advocate_additional_info_model.dart';
-import '../AdvocatePages/advocate_additional_info_service.dart';
+import '../Utils/AdvocateSpeciality.dart';
+import '../Utils/BaseURL.dart' as BASEURL;
+import '../Utils/BaseURL.dart' as baseURL;
 
-// 👇 Add import for the Viewer
-import '../CaseRelatedPages/AttachmentViewer.dart';
+class _PhotonLocationSuggestion {
+  final String displayName;
+  final double lat;
+  final double lng;
+
+  const _PhotonLocationSuggestion({
+    required this.displayName,
+    required this.lat,
+    required this.lng,
+  });
+}
 
 class UpdateProfile extends StatefulWidget {
   const UpdateProfile({super.key});
@@ -42,7 +51,6 @@ class UpdateProfile extends StatefulWidget {
 }
 
 class _UpdateProfileState extends State<UpdateProfile> {
-  final TextEditingController searchController = TextEditingController();
   final TextEditingController fullNameController = TextEditingController();
   final TextEditingController nameController = TextEditingController();
   final TextEditingController oldNameController = TextEditingController();
@@ -67,14 +75,14 @@ class _UpdateProfileState extends State<UpdateProfile> {
     'Narsingdi', 'Natore', 'Netrokona', 'Nilphamari', 'Noakhali', 'Pabna',
     'Panchagarh', 'Patuakhali', 'Pirojpur', 'Rajbari', 'Rajshahi',
     'Rangamati', 'Rangpur', 'Satkhira', 'Shariatpur', 'Sherpur',
-    'Sirajganj', 'Sunamganj', 'Sylhet', 'Tangail', 'Thakurgaon'
+    'Sirajganj', 'Sunamganj', 'Sylhet', 'Tangail', 'Thakurgaon',
   ];
 
-  lat_lng.LatLng? _devicePosition;
-  lat_lng.LatLng? _selectedPosition;
-  String? _selectedPlaceName;
-  List<Marker> _markers = [];
-  bool showForm = false;
+  // Photon location search state
+  List<_PhotonLocationSuggestion> _locationSuggestions = [];
+  bool _isSearchingLocation = false;
+  bool _showLocationSuggestions = false;
+
   bool locationPresent = false;
   File? pickedImage;
   Uint8List? webImageBytes;
@@ -86,7 +94,7 @@ class _UpdateProfileState extends State<UpdateProfile> {
   String? cvFileName, selectedDistrict;
 
   String? advocateId;
-  String? _existingCvHexKey; // 👈 Variable to store the existing CV key
+  String? _existingCvHexKey;
 
   final TextEditingController experienceController = TextEditingController();
   final TextEditingController licenseKeyController = TextEditingController();
@@ -102,10 +110,6 @@ class _UpdateProfileState extends State<UpdateProfile> {
       AdvocateSpeciality.values.map((e) => e.name).toList();
   bool loading = true;
   bool isUpdating = false;
-
-  final MapController mapController = MapController();
-
-  Stream<Position>? _positionStream;
 
   final FocusNode _oldNameFocus = FocusNode();
   final FocusNode _nameFocus = FocusNode();
@@ -152,6 +156,144 @@ class _UpdateProfileState extends State<UpdateProfile> {
   DateTime? _dateOfBirth;
 
   bool _isLoadingDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    loadPreviousData();
+  }
+
+  @override
+  void dispose() {
+    fullNameController.dispose();
+    nameController.dispose();
+    oldNameController.dispose();
+    passwordController.dispose();
+    oldPasswordController.dispose();
+    emailController.dispose();
+    phoneController.dispose();
+    locationTextController.dispose();
+    experienceController.dispose();
+    licenseKeyController.dispose();
+    degreeController.dispose();
+    workingExperienceController.dispose();
+    _oldNameFocus.dispose();
+    _nameFocus.dispose();
+    _oldPasswordFocus.dispose();
+    _newPasswordFocus.dispose();
+    _emailFocus.dispose();
+    _phoneFocus.dispose();
+    _experienceFocus.dispose();
+    _licenseFocus.dispose();
+    _fullNameFocus.dispose();
+
+    _barAssociationController.dispose();
+    _barControllEnrolmentController.dispose();
+    _primaryPracticeController.dispose();
+    _chamberController.dispose();
+    _legalPracticeYearsController.dispose();
+    _professionalExperienceController.dispose();
+    _practicingCoatController.dispose();
+    _permanentAddressController.dispose();
+    _cityController.dispose();
+    _nidController.dispose();
+    _whatsAppController.dispose();
+    super.dispose();
+  }
+
+  // ============ PHOTON LOCATION SEARCH ============
+  Future<void> _searchLocations(String query) async {
+    if (query.trim().isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _locationSuggestions = [];
+        _showLocationSuggestions = false;
+      });
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isSearchingLocation = true;
+        _showLocationSuggestions = true;
+      });
+    }
+
+    try {
+      final uri = Uri.parse(
+        'https://photon.komoot.io/api/?q=${Uri.encodeComponent(query)}&limit=50',
+      );
+      final response = await http.get(
+        uri,
+        headers: {'User-Agent': 'AdvocateChaiApp/1.0'},
+      ).timeout(const Duration(seconds: 15));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final features = data['features'] as List<dynamic>? ?? [];
+
+        if (!mounted) return;
+
+        setState(() {
+          _locationSuggestions = features.map((feature) {
+            final properties = feature['properties'] as Map<String, dynamic>?;
+            final geometry = feature['geometry'] as Map<String, dynamic>?;
+            final coordinates = geometry?['coordinates'] as List<dynamic>?;
+
+            final name = (properties?['name'] ?? '').toString();
+            final street = (properties?['street'] ?? '').toString();
+            final city = (properties?['city'] ?? '').toString();
+            final state = (properties?['state'] ?? '').toString();
+            final country = (properties?['country'] ?? '').toString();
+
+            final parts = <String>[];
+            if (name.isNotEmpty) parts.add(name);
+            if (street.isNotEmpty && street != name) parts.add(street);
+            if (city.isNotEmpty && city != name) parts.add(city);
+            if (state.isNotEmpty && state != city) parts.add(state);
+            if (country.isNotEmpty) parts.add(country);
+
+            final displayName = parts.join(', ');
+
+            return _PhotonLocationSuggestion(
+              displayName: displayName.isEmpty ? 'Unknown' : displayName,
+              lat: coordinates != null && coordinates.length > 1
+                  ? (coordinates[1] as num).toDouble()
+                  : 0.0,
+              lng: coordinates != null && coordinates.isNotEmpty
+                  ? (coordinates[0] as num).toDouble()
+                  : 0.0,
+            );
+          }).toList();
+        });
+      } else {
+        if (mounted) {
+          setState(() => _locationSuggestions = []);
+        }
+      }
+    } catch (e) {
+      if (kDebugMode) print('Photon search error: $e');
+      if (mounted) {
+        setState(() => _locationSuggestions = []);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSearchingLocation = false);
+      }
+    }
+  }
+
+  void _selectLocation(_PhotonLocationSuggestion place) {
+    setState(() {
+      locationTextController.text = place.displayName;
+      latitude = place.lat;
+      longitude = place.lng;
+      locationPresent = true;
+      _showLocationSuggestions = false;
+      _locationSuggestions = [];
+    });
+    FocusScope.of(context).unfocus();
+  }
 
   Future<File?> convertBytesToFile(
     Uint8List bytes, {
@@ -280,7 +422,6 @@ class _UpdateProfileState extends State<UpdateProfile> {
               longitude = (d["longitude"] ?? 0.0) is num
                   ? (d["longitude"] as num).toDouble()
                   : 0.0;
-              _selectedPosition = lat_lng.LatLng(latitude, longitude);
             });
           }
         }
@@ -326,8 +467,6 @@ class _UpdateProfileState extends State<UpdateProfile> {
         if (advocateRes.statusCode == 200) {
           final d = jsonDecode(advocateRes.body);
           resolvedAdvocateId = d["id"]?.toString();
-          
-          // 👈 Store the CV HexKey if it exists
           _existingCvHexKey = d["cvHexKey"]?.toString();
 
           if (mounted) {
@@ -356,13 +495,13 @@ class _UpdateProfileState extends State<UpdateProfile> {
         debugPrint('advocate/findByUser failed (non-fatal): $e');
       }
 
-      // ── 6. CV (FIXED) ────────────────────────────────────────
+      // ── 6. CV ────────────────────────────────────────────────
       await _loadCvBytes(userId, token, fallbackUserId: null);
 
-      // ── 7. Gender (guarded) ──────────────────────────────────
+      // ── 7. Gender ────────────────────────────────────────────
       await _loadGender(userId);
 
-      // ── 8. Dependent sections (only if advocateId resolved) ──
+      // ── 8. Dependent sections ────────────────────────────────
       if (resolvedAdvocateId != null && resolvedAdvocateId.isNotEmpty) {
         await _loadWorkingExperience(resolvedAdvocateId);
         await _loadDocuments(resolvedAdvocateId);
@@ -626,219 +765,6 @@ class _UpdateProfileState extends State<UpdateProfile> {
     setState(() {});
   }
 
-  @override
-  void initState() {
-    super.initState();
-    loadPreviousData();
-    _startLocationUpdates();
-  }
-
-  @override
-  void dispose() {
-    searchController.dispose();
-    fullNameController.dispose();
-    nameController.dispose();
-    oldNameController.dispose();
-    passwordController.dispose();
-    oldPasswordController.dispose();
-    emailController.dispose();
-    phoneController.dispose();
-    locationTextController.dispose();
-    experienceController.dispose();
-    licenseKeyController.dispose();
-    degreeController.dispose();
-    workingExperienceController.dispose();
-    _oldNameFocus.dispose();
-    _nameFocus.dispose();
-    _oldPasswordFocus.dispose();
-    _newPasswordFocus.dispose();
-    _emailFocus.dispose();
-    _phoneFocus.dispose();
-    _experienceFocus.dispose();
-    _licenseFocus.dispose();
-    _fullNameFocus.dispose();
-
-    _barAssociationController.dispose();
-    _barControllEnrolmentController.dispose();
-    _primaryPracticeController.dispose();
-    _chamberController.dispose();
-    _legalPracticeYearsController.dispose();
-    _professionalExperienceController.dispose();
-    _practicingCoatController.dispose();
-    _permanentAddressController.dispose();
-    _cityController.dispose();
-    _nidController.dispose();
-    _whatsAppController.dispose();
-    super.dispose();
-  }
-
-  void _startLocationUpdates() async {
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please enable location service")),
-      );
-      return;
-    }
-
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Location permission denied")),
-        );
-        return;
-      }
-    }
-
-    if (permission == LocationPermission.deniedForever) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Location permission denied forever")),
-      );
-      return;
-    }
-
-    Position position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 50,
-      ),
-    );
-    _updateDevicePosition(position);
-
-    _positionStream = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
-      ),
-    );
-
-    _positionStream!.listen((Position position) {
-      _updateDevicePosition(position);
-    });
-  }
-
-  Future<void> _updateDevicePosition(Position position) async {
-    lat_lng.LatLng newPos = lat_lng.LatLng(
-      locationPresent ? latitude : position.latitude,
-      locationPresent ? longitude : position.longitude,
-    );
-    String placeName = await getAddressFromLatLng(
-      locationPresent ? latitude : position.latitude,
-      locationPresent ? longitude : position.longitude,
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _devicePosition = newPos;
-      if (_selectedPosition == null) {
-        _selectedPosition = newPos;
-        _selectedPlaceName = placeName;
-        latitude = position.latitude;
-        longitude = position.longitude;
-        locationTextController.text = placeName;
-      }
-      _updateMarkers();
-    });
-
-    if (_selectedPosition == newPos) {
-      mapController.move(newPos, 15.0);
-    }
-  }
-
-  void _updateMarkers() {
-    _markers = [];
-    if (_devicePosition != null) {
-      _markers.add(
-        Marker(
-          width: 80,
-          height: 80,
-          point: _devicePosition!,
-          child: const Icon(Icons.my_location, color: Colors.red, size: 40),
-        ),
-      );
-    }
-    if (_selectedPosition != null && _selectedPosition != _devicePosition) {
-      _markers.add(
-        Marker(
-          width: 80,
-          height: 80,
-          point: _selectedPosition!,
-          child: const Icon(Icons.location_on, color: Colors.blue, size: 40),
-        ),
-      );
-    }
-  }
-
-  Future<String> getAddressFromLatLng(double lat, double lng) async {
-    try {
-      final url = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lng&format=json',
-      );
-      final response = await http.get(
-        url,
-        headers: {'User-Agent': 'AdvocateChaiApp/1.0 (your-email@example.com)'},
-      ).timeout(const Duration(seconds: 10));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['display_name'] ?? 'Unknown location';
-      }
-    } catch (e) {
-      if (kDebugMode) print('Geocoding error: $e');
-    }
-    return 'Lat: $lat, Lng: $lng';
-  }
-
-  Future<void> searchPlace() async {
-    String query = searchController.text.trim();
-    if (query.isEmpty) return;
-
-    lat_lng.LatLng? pos;
-
-    try {
-      final uri = Uri.parse(
-        'https://nominatim.openstreetmap.org/search?q=$query&format=json&limit=1',
-      );
-      final response = await http.get(
-        uri,
-        headers: {'User-Agent': 'AdvocateChaiApp/1.0 (your-email@example.com)'},
-      ).timeout(const Duration(seconds: 10));
-
-      if (response.statusCode == 200) {
-        setState(() => locationPresent = false);
-        final data = jsonDecode(response.body);
-        if (data.isNotEmpty) {
-          double lat = double.parse(data[0]['lat']);
-          double lng = double.parse(data[0]['lon']);
-
-          setState(() {
-            latitude = lat;
-            longitude = lng;
-          });
-
-          pos = lat_lng.LatLng(lat, lng);
-          String name = data[0]['display_name'];
-          _selectedPosition = pos;
-          _selectedPlaceName = name;
-          locationTextController.text = _selectedPlaceName!;
-          _updateMarkers();
-          mapController.move(pos, 15.0);
-        }
-      }
-    } catch (e) {
-      if (kDebugMode) print('Search error: $e');
-    }
-
-    if (pos == null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("No results found")));
-    }
-  }
-
   Future<void> pickImage() async {
     showModalBottomSheet(
       context: context,
@@ -1021,8 +947,8 @@ class _UpdateProfileState extends State<UpdateProfile> {
       final sharedPreferences = await SharedPreferences.getInstance();
       final String? tokenFromPrefs = sharedPreferences.getString("jwt_token");
 
-      AuthService.saveToken(token);
-      AuthService.saveUserId(userId);
+      await AuthService.saveToken(token);
+      await AuthService.saveUserId(userId);
 
       await _updateContactInfo(userId, tokenFromPrefs ?? token);
       await _updateLocationInfo(userId, tokenFromPrefs ?? token);
@@ -1038,10 +964,14 @@ class _UpdateProfileState extends State<UpdateProfile> {
       }
 
       _showSnackBar("Profile updated successfully! 🎉", Colors.green);
+      _closeLoadingDialog();
 
-      await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
-        Navigator.pop(context, true);
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => AdvocateProfilePage(advocateId: advocateId!)),
+          (route) => false,
+        );
       }
     } on TimeoutException catch (_) {
       _showSnackBar(
@@ -1301,103 +1231,60 @@ class _UpdateProfileState extends State<UpdateProfile> {
       debugPrint('⚠️ Working experience update failed: $e');
     }
   }
-Future<void> _updateDocuments(
-    String advocateId, String userId, String token) async {
-  debugPrint('══════════ _updateDocuments START ══════════');
-  debugPrint('▶ advocateId          : $advocateId');
-  debugPrint('▶ userId              : $userId');
-  debugPrint('▶ token (len / head)  : ${token.length} / ${token.length >= 12 ? token.substring(0, 12) : token}...');
-  debugPrint('▶ _existingDocuments  : id=${_existingDocuments?.id}, '
-      'advocateId=${_existingDocuments?.advocateId}, '
-      'attachments=${_existingDocuments?.attachments}');
-  debugPrint('▶ _existingDocumentAttachments (${_existingDocumentAttachments.length}) : $_existingDocumentAttachments');
-  debugPrint('▶ _documentAttachmentsToDelete (${_documentAttachmentsToDelete.length}) : $_documentAttachmentsToDelete');
-  debugPrint('▶ _newDocumentFiles    (${_newDocumentFiles.length}) : '
-      '${_newDocumentFiles.map((f) => "${f.name} (${f.size}B)").toList()}');
 
-  final filteredExisting = _existingDocumentAttachments
-      .where((id) => !_documentAttachmentsToDelete.contains(id))
-      .toList();
+  Future<void> _updateDocuments(
+      String advocateId, String userId, String token) async {
+    final filteredExisting = _existingDocumentAttachments
+        .where((id) => !_documentAttachmentsToDelete.contains(id))
+        .toList();
 
-  final hasDeletions = _documentAttachmentsToDelete.isNotEmpty;
-  final hasAdditions = _newDocumentFiles.isNotEmpty;
+    final hasDeletions = _documentAttachmentsToDelete.isNotEmpty;
+    final hasAdditions = _newDocumentFiles.isNotEmpty;
 
-  debugPrint('▶ filteredExisting (${filteredExisting.length}) : $filteredExisting');
-  debugPrint('▶ hasDeletions=$hasDeletions, hasAdditions=$hasAdditions');
+    if (!hasDeletions && !hasAdditions) {
+      return;
+    }
 
-  if (!hasDeletions && !hasAdditions) {
-    debugPrint('ℹ️ _updateDocuments: no changes, SKIPPING.');
-    debugPrint('══════════ _updateDocuments END (no-op) ══════════');
-    return;
-  }
+    try {
+      if (_existingDocuments?.id != null) {
+        final updated = _existingDocuments!.copyWith(
+          attachments: filteredExisting,
+        );
+        final newFilesArg = hasAdditions ? _newDocumentFiles : null;
 
-  try {
-    if (_existingDocuments?.id != null) {
-      // ── UPDATE PATH ───────────────────────────────────────────
-      final updated = _existingDocuments!.copyWith(
-        attachments: filteredExisting,
-      );
+        final result = await AdvocateDocumentsService.updateDocuments(
+          id: _existingDocuments!.id!,
+          userId: userId,
+          documents: updated,
+          newFiles: newFilesArg,
+        ).timeout(const Duration(seconds: 30));
 
-      final newFilesArg = hasAdditions ? _newDocumentFiles : null;
+        final serverAttachments = List<String>.from(result.attachments);
+        final stillHasDeleted = serverAttachments
+            .any((a) => _documentAttachmentsToDelete.contains(a));
+        final finalAttachments =
+            stillHasDeleted ? filteredExisting : serverAttachments;
 
-      debugPrint('── UPDATE branch ──');
-      debugPrint('▶ documents.id        : ${updated.id}');
-      debugPrint('▶ documents.advocateId: ${updated.advocateId}');
-      debugPrint('▶ documents.attachments (${updated.attachments.length}) : ${updated.attachments}');
-      debugPrint('▶ documents.toJson()  : ${jsonEncode(updated.toJson())}');
-      debugPrint('▶ newFilesArg         : ${newFilesArg == null ? "null" : "${newFilesArg.length} file(s)"}');
+        if (mounted) {
+          setState(() {
+            _existingDocuments = result.copyWith(attachments: finalAttachments);
+            _existingDocumentAttachments = finalAttachments;
+            _documentAttachmentsToDelete.clear();
+            _newDocumentFiles = [];
+          });
 
-      final result = await AdvocateDocumentsService.updateDocuments(
-        id: _existingDocuments!.id!,
-        userId: userId,
-        documents: updated,
-        newFiles: newFilesArg,
-      ).timeout(const Duration(seconds: 30));
-
-      debugPrint('✅ updateDocuments returned: '
-          'id=${result.id}, advocateId=${result.advocateId}, '
-          'attachments=${result.attachments}');
-
-      final serverAttachments = List<String>.from(result.attachments);
-      final stillHasDeleted = serverAttachments
-          .any((a) => _documentAttachmentsToDelete.contains(a));
-      final finalAttachments =
-          stillHasDeleted ? filteredExisting : serverAttachments;
-
-      debugPrint('▶ serverAttachments   : $serverAttachments');
-      debugPrint('▶ stillHasDeleted     : $stillHasDeleted');
-      debugPrint('▶ finalAttachments    : $finalAttachments');
-
-      if (mounted) {
-        setState(() {
-          _existingDocuments = result.copyWith(attachments: finalAttachments);
-          _existingDocumentAttachments = finalAttachments;
-          _documentAttachmentsToDelete.clear();
-          _newDocumentFiles = [];
-        });
-
-        if (stillHasDeleted) {
-          _showSnackBar(
-            "Documents could not be fully updated on the server. Please check your backend.",
-            Colors.orange,
-          );
+          if (stillHasDeleted) {
+            _showSnackBar(
+              "Documents could not be fully updated on the server. Please check your backend.",
+              Colors.orange,
+            );
+          }
         }
-      }
-    } else {
-      // ── CREATE PATH ───────────────────────────────────────────
-      debugPrint('── CREATE branch (no existing doc id) ──');
-
-      if (hasAdditions) {
-        debugPrint('▶ addDocuments(advocateId=$advocateId, files=${_newDocumentFiles.map((f) => f.name).toList()})');
-
+      } else if (hasAdditions) {
         final created = await AdvocateDocumentsService.addDocuments(
           advocateId: advocateId,
           files: _newDocumentFiles,
         ).timeout(const Duration(seconds: 30));
-
-        debugPrint('✅ addDocuments returned: '
-            'id=${created.id}, advocateId=${created.advocateId}, '
-            'attachments=${created.attachments}');
 
         if (mounted) {
           setState(() {
@@ -1406,29 +1293,17 @@ Future<void> _updateDocuments(
             _newDocumentFiles = [];
           });
         }
-      } else {
-        debugPrint('ℹ️ CREATE branch: no additions, nothing to do.');
+      }
+    } catch (e, st) {
+      debugPrint('❌ _updateDocuments FAILED: $e\n$st');
+      if (mounted) {
+        _showSnackBar(
+          "Documents could not be updated: $e",
+          Colors.orange,
+        );
       }
     }
-  } catch (e, st) {
-    debugPrint('❌❌❌ _updateDocuments FAILED ❌❌❌');
-    debugPrint('▶ exception type      : ${e.runtimeType}');
-    debugPrint('▶ exception           : $e');
-    debugPrint('▶ stack trace         : $st');
-    debugPrint('▶ _existingDocuments  : id=${_existingDocuments?.id}');
-    debugPrint('▶ hasDeletions=$hasDeletions, hasAdditions=$hasAdditions');
-    debugPrint('▶ filteredExisting    : $filteredExisting');
-    debugPrint('▶ newFiles            : ${_newDocumentFiles.map((f) => f.name).toList()}');
-    if (mounted) {
-      _showSnackBar(
-        "Documents could not be updated: $e",
-        Colors.orange,
-      );
-    }
-  } finally {
-    debugPrint('══════════ _updateDocuments END ══════════');
   }
-}
 
   Future<void> _updateAdditionalInfo(
       String advocateId, String userId, String token) async {
@@ -1490,9 +1365,9 @@ Future<void> _updateDocuments(
         child: AlertDialog(
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          content: Column(
+          content: const Column(
             mainAxisSize: MainAxisSize.min,
-            children: const [
+            children: [
               CircularProgressIndicator(
                   valueColor: AlwaysStoppedAnimation<Color>(Colors.blue)),
               SizedBox(height: 16),
@@ -1518,309 +1393,144 @@ Future<void> _updateDocuments(
     }
   }
 
-  Widget _buildOpenFormButton() {
-    return GestureDetector(
-      onTap: () => setState(() => showForm = true),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+  Widget _buildLocationSearchField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Colors.blue, Colors.blueAccent],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(40),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.blue.withOpacity(0.4),
-                blurRadius: 15,
-                offset: const Offset(0, 5),
-                spreadRadius: 2,
-              ),
-            ],
+            color: Colors.grey[50],
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.grey[200]!),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.gavel, color: Colors.blue, size: 20),
+          child: TextField(
+            controller: locationTextController,
+            decoration: InputDecoration(
+              labelText: "Location",
+              labelStyle: const TextStyle(color: Colors.blue),
+              hintText: "Search your location...",
+              hintStyle: TextStyle(color: Colors.grey[400]),
+              prefixIcon: const Icon(
+                Icons.location_on_outlined,
+                color: Colors.blue,
               ),
-              const SizedBox(width: 12),
-              const Text(
-                'Update Advocate Profile',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
+              suffixIcon: _isSearchingLocation
+                  ? const Padding(
+                      padding: EdgeInsets.all(14.0),
+                      child: SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.blue,
+                        ),
+                      ),
+                    )
+                  : locationTextController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(
+                            Icons.clear,
+                            color: Colors.grey,
+                            size: 20,
+                          ),
+                          onPressed: () {
+                            locationTextController.clear();
+                            setState(() {
+                              _locationSuggestions = [];
+                              _showLocationSuggestions = false;
+                              latitude = 0.0;
+                              longitude = 0.0;
+                              locationPresent = false;
+                            });
+                          },
+                        )
+                      : null,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide.none,
               ),
-              const SizedBox(width: 8),
-              const Icon(Icons.arrow_forward, color: Colors.white, size: 18),
-            ],
+              filled: true,
+              fillColor: Colors.transparent,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            ),
+            onChanged: (value) {
+              if (value.trim().length >= 2) {
+                _searchLocations(value);
+              } else if (value.trim().isEmpty) {
+                setState(() {
+                  _locationSuggestions = [];
+                  _showLocationSuggestions = false;
+                });
+              }
+            },
+            onTap: () {
+              if (_locationSuggestions.isNotEmpty) {
+                setState(() => _showLocationSuggestions = true);
+              }
+            },
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildAnimatedForm() {
-    return AnimatedPositioned(
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeInOutCubic,
-      bottom: showForm ? 0 : -MediaQuery.of(context).size.height,
-      left: 0,
-      right: 0,
-      height: MediaQuery.of(context).size.height * 0.85,
-      child: IgnorePointer(
-        ignoring: !showForm,
-        child: TweenAnimationBuilder(
-          tween: Tween<double>(begin: 0, end: showForm ? 1 : 0),
-          duration: const Duration(milliseconds: 500),
-          curve: Curves.easeOutCubic,
-          builder: (context, value, child) {
-            return Transform.translate(
-              offset: Offset(0, (1 - value) * 100),
-              child: Opacity(opacity: value, child: child),
-            );
-          },
-          child: Container(
-            decoration: const BoxDecoration(
+        if (_showLocationSuggestions && _locationSuggestions.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            constraints: const BoxConstraints(maxHeight: 240),
+            decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(30),
-                topRight: Radius.circular(30),
-              ),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey[300]!),
               boxShadow: [
                 BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 20,
-                    offset: Offset(0, -5)),
+                  color: Colors.grey.withOpacity(0.2),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
               ],
             ),
-            child: Column(
-              children: [
-                _buildDragHandle(),
-                _buildFormHeader(),
-                Expanded(child: _buildFormContent()),
-              ],
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              itemCount: _locationSuggestions.length,
+              separatorBuilder: (_, __) => Divider(
+                height: 1,
+                color: Colors.grey[200],
+              ),
+              itemBuilder: (context, index) {
+                final place = _locationSuggestions[index];
+                return InkWell(
+                  onTap: () => _selectLocation(place),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.location_on,
+                          color: Colors.blue,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            place.displayName,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.black87,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDragHandle() {
-    return GestureDetector(
-      onVerticalDragUpdate: (details) {
-        if (details.delta.dy > 10) setState(() => showForm = false);
-      },
-      child: Container(
-        margin: const EdgeInsets.only(top: 12),
-        width: 40,
-        height: 4,
-        decoration: BoxDecoration(
-          color: Colors.grey[300],
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFormHeader() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.blue, Colors.blueAccent],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(30),
-          topRight: Radius.circular(30),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: const BoxDecoration(
-                    color: Colors.white, shape: BoxShape.circle),
-                child: const Icon(Icons.gavel, color: Colors.blue, size: 24),
-              ),
-              const SizedBox(width: 12),
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Update Advocate Profile',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold)),
-                  Text('Update your information',
-                      style:
-                          TextStyle(color: Colors.white70, fontSize: 12)),
-                ],
-              ),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.close, color: Colors.white),
-            onPressed: () => setState(() => showForm = false),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFormContent() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-        left: 20,
-        right: 20,
-        top: 20,
-      ),
-      child: Column(
-        children: [
-          _buildProfileImage(),
-          const SizedBox(height: 24),
-
-          _buildTextField(
-            controller: fullNameController,
-            label: "Full Name",
-            icon: Icons.badge_outlined,
-            hint: "Enter your full name",
-            focusNode: _fullNameFocus,
-            nextFocus: _oldNameFocus,
-          ),
-          const SizedBox(height: 16),
-
-          _buildTextField(
-            controller: oldNameController,
-            label: "Username",
-            icon: Icons.person_outline,
-            readOnly: true,
-            focusNode: _oldNameFocus,
-          ),
-          const SizedBox(height: 16),
-
-          _buildTextField(
-            controller: nameController,
-            label: "New Username",
-            icon: Icons.person,
-            hint: "Enter your new username",
-            focusNode: _nameFocus,
-            nextFocus: _oldPasswordFocus,
-          ),
-          const SizedBox(height: 16),
-
-          _buildPasswordField(
-            controller: oldPasswordController,
-            label: "Old Password",
-            isVisible: _showOldPassword,
-            onToggle: () =>
-                setState(() => _showOldPassword = !_showOldPassword),
-            focusNode: _oldPasswordFocus,
-            nextFocus: _newPasswordFocus,
-          ),
-          const SizedBox(height: 16),
-          _buildPasswordField(
-            controller: passwordController,
-            label: "New Password",
-            isVisible: _showPassword,
-            onToggle: () => setState(() => _showPassword = !_showPassword),
-            focusNode: _newPasswordFocus,
-            nextFocus: _emailFocus,
-          ),
-          const SizedBox(height: 16),
-          _buildTextField(
-            controller: emailController,
-            label: "Email",
-            icon: Icons.email_outlined,
-            keyboardType: TextInputType.emailAddress,
-            focusNode: _emailFocus,
-            nextFocus: _phoneFocus,
-          ),
-          const SizedBox(height: 16),
-          _buildTextField(
-            controller: phoneController,
-            label: "Phone Number",
-            icon: Icons.phone_outlined,
-            keyboardType: TextInputType.phone,
-            focusNode: _phoneFocus,
-            nextFocus: _experienceFocus,
-          ),
-          const SizedBox(height: 16),
-          _buildTextField(
-            controller: locationTextController,
-            label: "Location",
-            icon: Icons.location_on_outlined,
-            readOnly: true,
-            onTap: () => _showSnackBar(
-                "Tap on the map to select a location", Colors.blue),
-          ),
-          const SizedBox(height: 16),
-
-          _buildGenderSection(),
-          const SizedBox(height: 16),
-
-          _buildDistrictDropdown(),
-          const SizedBox(height: 16),
-
-          _buildTextField(
-            controller: experienceController,
-            label: "Experience (Years)",
-            icon: Icons.work_outline,
-            hint: "How many years of experience",
-            keyboardType: TextInputType.number,
-            focusNode: _experienceFocus,
-            nextFocus: _licenseFocus,
-          ),
-          const SizedBox(height: 16),
-          _buildTextField(
-            controller: licenseKeyController,
-            label: "License Key",
-            icon: Icons.key,
-            hint: "Enter your license key",
-            focusNode: _licenseFocus,
-          ),
-          const SizedBox(height: 20),
-          _buildDegreeSection(),
-          const SizedBox(height: 20),
-          _buildWorkingExperienceSection(),
-          const SizedBox(height: 20),
-          _buildSpecialistSection(),
-          
-          const SizedBox(height: 20),
-          _buildCvSection(),
-          const SizedBox(height: 24),
-
-          _buildWorkingExperienceDetailSection(),
-          const SizedBox(height: 24),
-
-          _buildDocumentsSection(),
-          const SizedBox(height: 24),
-
-          _buildAdditionalInfoSection(),
-          const SizedBox(height: 24),
-
-          _buildSubmitButton(),
-          const SizedBox(height: 20),
-        ],
-      ),
+      ],
     );
   }
 
@@ -1881,8 +1591,8 @@ Future<void> _updateDocuments(
       children: [
         const Divider(thickness: 1),
         const SizedBox(height: 12),
-        Row(
-          children: const [
+        const Row(
+          children: [
             Icon(Icons.work_history, color: Colors.blue, size: 20),
             SizedBox(width: 8),
             Text(
@@ -1896,49 +1606,42 @@ Future<void> _updateDocuments(
           ],
         ),
         const SizedBox(height: 16),
-
         _buildPlainTextField(
           controller: _barAssociationController,
           label: "Bar Association",
           icon: Icons.account_balance,
         ),
         const SizedBox(height: 12),
-
         _buildPlainTextField(
           controller: _barControllEnrolmentController,
           label: "Bar Council Enrolment",
           icon: Icons.badge,
         ),
         const SizedBox(height: 12),
-
         _buildDatePickerField(
           label: "Enrolment Date",
           selectedDate: _enrollmentDate,
           onPick: (d) => setState(() => _enrollmentDate = d),
         ),
         const SizedBox(height: 12),
-
         _buildPlainTextField(
           controller: _primaryPracticeController,
           label: "Primary Practice",
           icon: Icons.gavel,
         ),
         const SizedBox(height: 12),
-
         _buildPlainTextField(
           controller: _practicingCoatController,
           label: "Practicing Court",
           icon: Icons.account_balance_rounded,
         ),
         const SizedBox(height: 12),
-
         _buildPlainTextField(
           controller: _chamberController,
           label: "Current Chamber",
           icon: Icons.business,
         ),
         const SizedBox(height: 12),
-
         Row(
           children: [
             Expanded(
@@ -1970,8 +1673,8 @@ Future<void> _updateDocuments(
       children: [
         const Divider(thickness: 1),
         const SizedBox(height: 12),
-        Row(
-          children: const [
+        const Row(
+          children: [
             Icon(Icons.folder_copy, color: Colors.blue, size: 20),
             SizedBox(width: 8),
             Text(
@@ -1985,7 +1688,6 @@ Future<void> _updateDocuments(
           ],
         ),
         const SizedBox(height: 12),
-
         if (_existingDocumentAttachments.isNotEmpty) ...[
           const Text(
             "Existing Documents:",
@@ -2028,7 +1730,6 @@ Future<void> _updateDocuments(
           }),
           const SizedBox(height: 8),
         ],
-
         if (_newDocumentFiles.isNotEmpty) ...[
           const Text(
             "New Documents:",
@@ -2053,7 +1754,6 @@ Future<void> _updateDocuments(
           }),
           const SizedBox(height: 8),
         ],
-
         OutlinedButton.icon(
           icon: const Icon(Icons.attach_file),
           label: const Text("Add New Documents"),
@@ -2069,8 +1769,8 @@ Future<void> _updateDocuments(
       children: [
         const Divider(thickness: 1),
         const SizedBox(height: 12),
-        Row(
-          children: const [
+        const Row(
+          children: [
             Icon(Icons.info_outline, color: Colors.blue, size: 20),
             SizedBox(width: 8),
             Text(
@@ -2084,21 +1784,18 @@ Future<void> _updateDocuments(
           ],
         ),
         const SizedBox(height: 16),
-
         _buildPlainTextField(
           controller: _permanentAddressController,
           label: "Permanent Address",
           icon: Icons.home,
         ),
         const SizedBox(height: 12),
-
         _buildPlainTextField(
           controller: _cityController,
           label: "City / Upazila",
           icon: Icons.location_city,
         ),
         const SizedBox(height: 12),
-
         _buildPlainTextField(
           controller: _nidController,
           label: "NID Number",
@@ -2106,14 +1803,12 @@ Future<void> _updateDocuments(
           keyboardType: TextInputType.number,
         ),
         const SizedBox(height: 12),
-
         _buildDatePickerField(
           label: "Date of Birth",
           selectedDate: _dateOfBirth,
           onPick: (d) => setState(() => _dateOfBirth = d),
         ),
         const SizedBox(height: 12),
-
         _buildPlainTextField(
           controller: _whatsAppController,
           label: "WhatsApp Number",
@@ -2687,17 +2382,14 @@ Future<void> _updateDocuments(
     );
   }
 
-  // ══════════════════════════════════════════════════════════════
-  // 👇 NEW/UPDATED CV SECTION
-  // ══════════════════════════════════════════════════════════════
   Widget _buildCvSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(thickness: 1),
         const SizedBox(height: 12),
-        Row(
-          children: const [
+        const Row(
+          children: [
             Icon(Icons.description, color: Colors.blue, size: 20),
             SizedBox(width: 8),
             Text(
@@ -2711,8 +2403,6 @@ Future<void> _updateDocuments(
           ],
         ),
         const SizedBox(height: 12),
-
-        // 👇 DISPLAY EXISTING CV
         if (_existingCvHexKey != null && _existingCvHexKey!.isNotEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -2745,10 +2435,9 @@ Future<void> _updateDocuments(
                 ),
                 TextButton.icon(
                   onPressed: () async {
-                    // 👇 FIX: Get the token directly before navigating
                     final token = await AuthService.getToken();
                     if (!mounted) return;
-                    
+
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => Scaffold(
@@ -2775,8 +2464,6 @@ Future<void> _updateDocuments(
               ],
             ),
           ),
-
-        // 👇 UPLOAD NEW CV
         GestureDetector(
           onTap: pickCv,
           child: Container(
@@ -2870,163 +2557,135 @@ Future<void> _updateDocuments(
       appBar: AppBar(
         title: const Text("Update Advocate Profile"),
         backgroundColor: Colors.blue,
+        foregroundColor: Colors.white,
         elevation: 0,
         centerTitle: true,
       ),
-      body: Stack(
-        children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              return SizedBox(
-                width: constraints.maxWidth,
-                height: constraints.maxHeight,
-                child: FlutterMap(
-                  mapController: mapController,
-                  options: MapOptions(
-                    initialCenter: lat_lng.LatLng(23.8103, 90.4125),
-                    initialZoom: 13.0,
-                    minZoom: 3.0,
-                    maxZoom: 18.0,
-                    interactionOptions: const InteractionOptions(
-                      flags: InteractiveFlag.all,
-                    ),
+      body: loading
+          ? const Center(
+              child: CircularProgressIndicator(
+                valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
+              ),
+            )
+          : SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+                left: 20,
+                right: 20,
+                top: 20,
+              ),
+              child: Column(
+                children: [
+                  _buildProfileImage(),
+                  const SizedBox(height: 24),
+                  _buildTextField(
+                    controller: fullNameController,
+                    label: "Full Name",
+                    icon: Icons.badge_outlined,
+                    hint: "Enter your full name",
+                    focusNode: _fullNameFocus,
+                    nextFocus: _oldNameFocus,
                   ),
-                  children: [
-                    TileLayer(
-                      urlTemplate:
-                          'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      subdomains: const ['a', 'b', 'c'],
-                    ),
-                    MarkerLayer(markers: _markers),
-                  ],
-                ),
-              );
-            },
-          ),
-
-          IgnorePointer(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withOpacity(0.3),
-                    Colors.black.withOpacity(0.6),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          if (loading)
-            Positioned.fill(
-              child: Container(
-                color: Colors.black.withOpacity(0.55),
-                child: const Center(
-                  child: Card(
-                    elevation: 8,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: 28, vertical: 22),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(Colors.blue)),
-                          SizedBox(height: 16),
-                          Text("Loading your profile...",
-                              style: TextStyle(
-                                  fontSize: 14, color: Colors.blue)),
-                          SizedBox(height: 6),
-                          Text("Please wait",
-                              style: TextStyle(
-                                  fontSize: 12, color: Colors.grey)),
-                        ],
-                      ),
-                    ),
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    controller: oldNameController,
+                    label: "Username",
+                    icon: Icons.person_outline,
+                    readOnly: true,
+                    focusNode: _oldNameFocus,
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    controller: nameController,
+                    label: "New Username",
+                    icon: Icons.person,
+                    hint: "Enter your new username",
+                    focusNode: _nameFocus,
+                    nextFocus: _oldPasswordFocus,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildPasswordField(
+                    controller: oldPasswordController,
+                    label: "Old Password",
+                    isVisible: _showOldPassword,
+                    onToggle: () =>
+                        setState(() => _showOldPassword = !_showOldPassword),
+                    focusNode: _oldPasswordFocus,
+                    nextFocus: _newPasswordFocus,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildPasswordField(
+                    controller: passwordController,
+                    label: "New Password",
+                    isVisible: _showPassword,
+                    onToggle: () =>
+                        setState(() => _showPassword = !_showPassword),
+                    focusNode: _newPasswordFocus,
+                    nextFocus: _emailFocus,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    controller: emailController,
+                    label: "Email",
+                    icon: Icons.email_outlined,
+                    keyboardType: TextInputType.emailAddress,
+                    focusNode: _emailFocus,
+                    nextFocus: _phoneFocus,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    controller: phoneController,
+                    label: "Phone Number",
+                    icon: Icons.phone_outlined,
+                    keyboardType: TextInputType.phone,
+                    focusNode: _phoneFocus,
+                    nextFocus: _experienceFocus,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildLocationSearchField(),
+                  const SizedBox(height: 16),
+                  _buildGenderSection(),
+                  const SizedBox(height: 16),
+                  _buildDistrictDropdown(),
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    controller: experienceController,
+                    label: "Experience (Years)",
+                    icon: Icons.work_outline,
+                    hint: "How many years of experience",
+                    keyboardType: TextInputType.number,
+                    focusNode: _experienceFocus,
+                    nextFocus: _licenseFocus,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    controller: licenseKeyController,
+                    label: "License Key",
+                    icon: Icons.key,
+                    hint: "Enter your license key",
+                    focusNode: _licenseFocus,
+                  ),
+                  const SizedBox(height: 20),
+                  _buildDegreeSection(),
+                  const SizedBox(height: 20),
+                  _buildWorkingExperienceSection(),
+                  const SizedBox(height: 20),
+                  _buildSpecialistSection(),
+                  const SizedBox(height: 20),
+                  _buildCvSection(),
+                  const SizedBox(height: 24),
+                  _buildWorkingExperienceDetailSection(),
+                  const SizedBox(height: 24),
+                  _buildDocumentsSection(),
+                  const SizedBox(height: 24),
+                  _buildAdditionalInfoSection(),
+                  const SizedBox(height: 24),
+                  _buildSubmitButton(),
+                  const SizedBox(height: 20),
+                ],
               ),
             ),
-
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 10,
-            left: 16,
-            right: 16,
-            child: Card(
-              elevation: 8,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(30),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    const Icon(Icons.search, color: Colors.blue),
-                    Expanded(
-                      child: TextField(
-                        controller: searchController,
-                        decoration: const InputDecoration(
-                          hintText: "Search location...",
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 14),
-                        ),
-                        onSubmitted: (value) => searchPlace(),
-                      ),
-                    ),
-                    Container(
-                      margin: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.blue,
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-                      child: IconButton(
-                        icon: const Icon(Icons.search, color: Colors.white),
-                        onPressed: searchPlace,
-                        iconSize: 20,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          Positioned(
-            bottom: 20,
-            right: 16,
-            child: FloatingActionButton(
-              mini: true,
-              backgroundColor: Colors.white,
-              onPressed: () {
-                if (_devicePosition != null) {
-                  setState(() {
-                    _selectedPosition = _devicePosition;
-                    locationTextController.text = _selectedPlaceName ?? '';
-                    _updateMarkers();
-                  });
-                  mapController.move(_devicePosition!, 15.0);
-                }
-              },
-              child: const Icon(Icons.my_location, color: Colors.blue),
-            ),
-          ),
-
-          if (!showForm && !loading)
-            Positioned(
-              bottom: 20,
-              left: 0,
-              right: 0,
-              child: Center(child: _buildOpenFormButton()),
-            ),
-
-          _buildAnimatedForm(),
-        ],
-      ),
     );
   }
 }
