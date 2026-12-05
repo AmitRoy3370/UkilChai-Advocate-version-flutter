@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import '../Auth/AuthService.dart';
 import 'ChatRelatedPages/AllUserChatListScreen.dart';
 import 'ChatRelatedPages/user_active_service.dart';
+import 'ChatRelatedPages/chat_list_screen.dart';
 import 'HomePage.dart'; // Note: You might want to rename this file if it's the main scaffold
 import 'LifeCycles/LifecycleManager.dart';
 import 'LifeCycles/PresenceSocketService.dart';
@@ -259,9 +260,9 @@ class _MyHomePageState extends State<MyHomePage> {
         Homepage(key: homeScreenKey),
         PostFeedPage(),
         AdvocateHomePage(),
-        AllUserChatListScreen(
-          currentUserId: _userId,
-          currentUserName: _userName,
+        ChatListScreen(
+          currentUserId: _userId ?? '',
+          currentUserName: _userName ?? '',
         ),
         LogIn(),
       ];
@@ -680,8 +681,8 @@ class _MyHomePageState extends State<MyHomePage> {
       body: isLoading
           ? const SplashScreen()
           : (_selectedIndex == 3 && _userId != null)
-              ? AllUserChatListScreen(
-                  currentUserId: _userId, currentUserName: _userName)
+              ? ChatListScreen(
+                  currentUserId: _userId ?? '', currentUserName: _userName ?? '')
               : bottomPages[_selectedIndex],
     );
   }
